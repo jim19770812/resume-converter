@@ -31,7 +31,6 @@ import java.util.stream.Stream;
 @SpringBootApplication
 public class ResumeConverterApplication implements CommandLineRunner {
 	private static final String SYSTEM_MESSAGE="你是一个中文语言理解专家，特别擅长处理文档";
-//	private static final String API_KEY="sk-a2ba1299e7e041aa830541a28b4be0e9";
 	private JTextArea textArea;
 	private File fileLastDir=null;
 	private String selectedTemplateFileName=null;
@@ -40,13 +39,22 @@ public class ResumeConverterApplication implements CommandLineRunner {
 	@Value("${converter.token}")
 	private String token;
 	private static Gson GSON = new GsonBuilder()
-			//.registerTypeAdapter(Id.class, new IdTypeAdapter())
 			.enableComplexMapKeySerialization()
 			.serializeNulls()
 			.setDateFormat(DateFormat.LONG)
 			.setPrettyPrinting()
 			.setVersion(1.0)
 			.create();
+
+	private JButton createIconButton(@NonNull String name, @NonNull String iconPath, String toolTip) {
+		// 创建按钮并设置图标和大小
+		JButton button = new JButton(name);
+		Optional.ofNullable(toolTip).ifPresent(button::setToolTipText);
+		button.setPreferredSize(new Dimension(120, 48));
+		button.setBorder(BorderFactory.createBevelBorder(0));
+		button.setFocusPainted(false);
+		return button;
+	}
 
 	private void createAndShowGUI() {
 		// 创建主窗口
@@ -56,12 +64,20 @@ public class ResumeConverterApplication implements CommandLineRunner {
 		var screenSize= Toolkit.getDefaultToolkit().getScreenSize();
 		frame.setLocation((screenSize.width-frame.getWidth())/2, (screenSize.height-frame.getWidth())/2);
 
-		// 创建按钮
-		JButton btnSelectedTemplateFile = new JButton("选择模板文件");
-		JButton btnSelectedInputResumeDir = new JButton("选择待处理简历目录（必须docx格式）");
-		JButton btnSelectedOutputDocumentDir = new JButton("设置输出目录");
-		JButton btnConvert = new JButton("转换docx");
-		JButton btnExit = new JButton("退出");
+		JToolBar toolBar = new JToolBar();
+		JButton btnSelectedTemplateFile = this.createIconButton("选择模板文档", "/模板.png", "选择一个*.docx文件作为简历模板");
+		JButton btnSelectedInputResumeDir = this.createIconButton("选择简历目录", "/简历.png", "选择输入简历目录，支持批量");
+		JButton btnSelectedOutputDocumentDir = this.createIconButton("设置输出目录", "/输出.png", "选择转换后的文档保存目录");
+		JButton btnConvert = this.createIconButton("转换文档格式", "/转换.png", "把输入文档按照模板格式进行转换");
+
+		// 将按钮添加到工具栏
+		toolBar.add(btnSelectedTemplateFile);
+		toolBar.add(btnSelectedInputResumeDir);
+		toolBar.add(btnSelectedOutputDocumentDir);
+		toolBar.add(btnConvert);
+
+		JPanel panel = new JPanel(new BorderLayout());
+		panel.add(toolBar, BorderLayout.NORTH);
 
 		// 创建文本区域
 		textArea = new JTextArea();
@@ -69,15 +85,6 @@ public class ResumeConverterApplication implements CommandLineRunner {
 		textArea.setWrapStyleWord(true);
 		textArea.setEditable(false);
 		JScrollPane scrollPane = new JScrollPane(textArea);
-
-		// 创建面板和布局
-		JPanel panel = new JPanel();
-		panel.setLayout(new FlowLayout());
-		panel.add(btnSelectedTemplateFile);
-		panel.add(btnSelectedInputResumeDir);
-		panel.add(btnSelectedOutputDocumentDir);
-		panel.add(btnConvert);
-		panel.add(btnExit);
 
 		// 布局到主框架
 		frame.getContentPane().add(panel, BorderLayout.NORTH);
@@ -91,7 +98,6 @@ public class ResumeConverterApplication implements CommandLineRunner {
 		btnSelectedOutputDocumentDir.addActionListener(e-> this.onSelectedOutputDocumentDir(frame));
 		btnSelectedInputResumeDir.addActionListener(e->onSelectedInputResumeDir(frame));
 		btnConvert.addActionListener(e -> onConvertDocuments(frame));
-		btnExit.addActionListener(e -> System.exit(0));
 		var sb=new StringBuilder()
 				.append("基于百川大模型的docx格式简历格式转换工具").append("\n")
 				.append("用法").append("\n")
@@ -139,7 +145,6 @@ public class ResumeConverterApplication implements CommandLineRunner {
 		int returnValue = directoryChooser.showOpenDialog(frame);
 		if (returnValue != JFileChooser.APPROVE_OPTION) return;
 
-//		File selectedDirectory = new File(directoryChooser.getSelectedFile().getAbsoluteFile().getAbsolutePath());
 		this.selectedOutputDir =directoryChooser.getSelectedFile().getAbsoluteFile().getAbsolutePath();
 		this.fileLastDir=new File(this.selectedOutputDir);
 		this.textArea.append(MessageFormatter.format("输出目录：{}", this.selectedOutputDir).getMessage());
