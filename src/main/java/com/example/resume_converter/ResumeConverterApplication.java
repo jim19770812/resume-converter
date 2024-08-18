@@ -102,7 +102,8 @@ public class ResumeConverterApplication implements CommandLineRunner {
 				.append("基于百川大模型的docx格式简历格式转换工具").append("\n")
 				.append("用法").append("\n")
 				.append("1.需要先修改application.properties文件，设置百川大模型的token").append("\n")
-				.append("2.模板文件是一个.docx文件，其中要编辑多个变量，变量的形式是${变量1}, ${变量2},如果有类似工作履历这样的包含多行的，只要留一行就可以了，这行的数据部分插入变量 ${工作履历.时间} ${工作履历.项目} ${工作履历.职务} ${工作履历.工作内容}，转换工具会根据需要动态插行").append("\n")
+				.append("2.模板文件是一个.docx文件，其中要编辑多个变量，变量的形式是${变量1}, ${变量2},如果有类似工作履历这样的包含多行的，只要留首行就可以了，这行的数据部分插入变量 ${工作履历.时间} ${工作履历.项目} ${工作履历.职务} ${工作履历.工作内容}，转换工具会根据需要动态插行").append("\n")
+				.append("3.设置完成后可以").append(btnConvert.getText()).append("按钮开始转换\n")
 				;
 		this.textArea.append(sb.toString());
 	}
