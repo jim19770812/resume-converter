@@ -22,6 +22,7 @@ import javax.swing.*;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
 import java.io.*;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.text.DateFormat;
 import java.util.*;
@@ -36,8 +37,13 @@ public class ResumeConverterApplication implements CommandLineRunner {
 	private String selectedTemplateFileName=null;
 	private String selectedInputDir =null;
 	private String selectedOutputDir =null;
+	private JFrame frame;
 	@Value("${converter.token}")
 	private String token;
+	public void logLine(@NonNull String message){
+		this.textArea.append(message+"\n");
+	}
+
 	private static Gson GSON = new GsonBuilder()
 			.enableComplexMapKeySerialization()
 			.serializeNulls()
@@ -58,11 +64,11 @@ public class ResumeConverterApplication implements CommandLineRunner {
 
 	private void createAndShowGUI() {
 		// 创建主窗口
-		JFrame frame = new JFrame("简历处理工具");
-		frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-		frame.setSize(1024, 760);
+		this.frame = new JFrame("简历处理工具");
+		this.frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+		this.frame.setSize(1024, 760);
 		var screenSize= Toolkit.getDefaultToolkit().getScreenSize();
-		frame.setLocation((screenSize.width-frame.getWidth())/2, (screenSize.height-frame.getWidth())/2);
+		this.frame.setLocation((screenSize.width-frame.getWidth())/2, (screenSize.height-this.frame.getWidth())/2);
 
 		JToolBar toolBar = new JToolBar();
 		JButton btnSelectedTemplateFile = this.createIconButton("选择模板文档", "/模板.png", "选择一个*.docx文件作为简历模板");
@@ -87,17 +93,17 @@ public class ResumeConverterApplication implements CommandLineRunner {
 		JScrollPane scrollPane = new JScrollPane(textArea);
 
 		// 布局到主框架
-		frame.getContentPane().add(panel, BorderLayout.NORTH);
-		frame.getContentPane().add(scrollPane, BorderLayout.CENTER);
+		this.frame.getContentPane().add(panel, BorderLayout.NORTH);
+		this.frame.getContentPane().add(scrollPane, BorderLayout.CENTER);
 
 		// 显示窗口
-		frame.setVisible(true);
+		this.frame.setVisible(true);
 
 		// 按钮事件处理
-		btnSelectedTemplateFile.addActionListener(e -> onSelectedTemplateFileName(frame));
-		btnSelectedOutputDocumentDir.addActionListener(e-> this.onSelectedOutputDocumentDir(frame));
-		btnSelectedInputResumeDir.addActionListener(e->onSelectedInputResumeDir(frame));
-		btnConvert.addActionListener(e -> onConvertDocuments(frame));
+		btnSelectedTemplateFile.addActionListener(e -> onSelectedTemplateFileName(this.frame));
+		btnSelectedOutputDocumentDir.addActionListener(e-> this.onSelectedOutputDocumentDir(this.frame));
+		btnSelectedInputResumeDir.addActionListener(e->onSelectedInputResumeDir(this.frame));
+		btnConvert.addActionListener(e -> onConvertDocuments(this.frame));
 		var sb=new StringBuilder()
 				.append("基于百川大模型的docx格式简历格式转换工具").append("\n")
 				.append("用法").append("\n")
@@ -105,14 +111,20 @@ public class ResumeConverterApplication implements CommandLineRunner {
 				.append("2.模板文件是一个.docx文件，其中要编辑多个变量，变量的形式是${变量1}, ${变量2},如果有类似工作履历这样的包含多行的，只要留首行就可以了，这行的数据部分插入变量 ${工作履历.时间} ${工作履历.项目} ${工作履历.职务} ${工作履历.工作内容}，转换工具会根据需要动态插行").append("\n")
 				.append("3.设置完成后可以").append(btnConvert.getText()).append("按钮开始转换\n")
 				;
-		this.textArea.append(sb.toString());
+		this.logLine(sb.toString());
 	}
 
 	private void onSelectedTemplateFileName(JFrame frame) {
-		this.textArea.setText("");
+		this.logLine("");
 		JFileChooser fileChooser = new JFileChooser("docs");
-		Optional.ofNullable(this.fileLastDir).ifPresent(fileChooser::setCurrentDirectory);
-		fileChooser.setFileFilter(new FileNameExtensionFilter("Word文档", "docx"));
+		Optional.ofNullable(this.fileLastDir).ifPresentOrElse(o->{
+			fileChooser.setCurrentDirectory(o);
+			fileChooser.setSelectedFile(o);
+		}, ()->{
+			fileChooser.setSelectedFile(new File("."));
+		});
+
+		fileChooser.setFileFilter(new FileNameExtensionFilter("Word文档(*.docx)", "docx"));
 
 		int returnValue = fileChooser.showOpenDialog(frame);
 		if (returnValue != JFileChooser.APPROVE_OPTION)
@@ -120,35 +132,47 @@ public class ResumeConverterApplication implements CommandLineRunner {
 
 		this.selectedTemplateFileName=fileChooser.getSelectedFile().getAbsolutePath();
 		var  text=this.parseDocument(new File(this.selectedTemplateFileName));
-		text.ifPresent(o->this.textArea.append(MessageFormatter.format("模板文件：{}", o).getMessage()));
+		Optional.ofNullable(this.selectedTemplateFileName).ifPresent(o->this.fileLastDir=Paths.get(o).getParent().toFile());
+		text.ifPresent(o->this.logLine(MessageFormatter.format("模板文件：{}", o).getMessage()));
 	}
 
 	private void onSelectedInputResumeDir(JFrame frame) {
 		JFileChooser directoryChooser = new JFileChooser();
-		Optional.ofNullable(this.fileLastDir).ifPresent(directoryChooser::setCurrentDirectory);
+		Optional.ofNullable(this.fileLastDir).ifPresentOrElse(o->{
+			directoryChooser.setCurrentDirectory(o);
+			directoryChooser.setSelectedFile(o);
+		}, ()->{
+			directoryChooser.setSelectedFile(new File("."));
+		});
 		directoryChooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
 
 		// 显示目录选择对话框
 		int returnValue = directoryChooser.showOpenDialog(frame);
 		if (returnValue != JFileChooser.APPROVE_OPTION) return;
-		this.selectedInputDir =directoryChooser.getSelectedFile().getAbsoluteFile().getAbsolutePath();
-		this.fileLastDir=new File(this.selectedInputDir);
+		this.selectedInputDir =directoryChooser.getSelectedFile().getAbsolutePath();
+		Optional.ofNullable(this.selectedInputDir).ifPresent(o->this.fileLastDir=Paths.get(o).getFileName().toFile());
 		//this.textArea.append(MessageFormatter.format("输入目录：{}", this.selectedInputDir).getMessage());
 		var fileLists=directoryChooser.getSelectedFile().listFiles((ff)->DocumentEntry.isDocx(ff.getName()));
-		Stream.of(fileLists).forEach(f->this.textArea.append(MessageFormatter.format("待转换文件：{}", f.getAbsolutePath()).getMessage()));
+		Stream.of(fileLists).forEach(f->this.logLine(MessageFormatter.format("待转换文件：{}", f.getAbsolutePath()).getMessage()));
 	}
 
 	private void onSelectedOutputDocumentDir(JFrame frame) {
 		JFileChooser directoryChooser = new JFileChooser();
-		Optional.ofNullable(this.fileLastDir).ifPresent(directoryChooser::setCurrentDirectory);
+		Optional.ofNullable(this.fileLastDir).ifPresentOrElse(o->{
+			directoryChooser.setCurrentDirectory(o);
+			directoryChooser.setSelectedFile(o);
+		}, ()->{
+			directoryChooser.setSelectedFile(new File("."));
+		});
+
 		directoryChooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
 		// 显示目录选择对话框
 		int returnValue = directoryChooser.showOpenDialog(frame);
 		if (returnValue != JFileChooser.APPROVE_OPTION) return;
 
 		this.selectedOutputDir =directoryChooser.getSelectedFile().getAbsoluteFile().getAbsolutePath();
-		this.fileLastDir=new File(this.selectedOutputDir);
-		this.textArea.append(MessageFormatter.format("输出目录：{}", this.selectedOutputDir).getMessage());
+		Optional.ofNullable(this.selectedOutputDir).ifPresent(o->this.fileLastDir=Paths.get(o).getFileName().toFile());
+		this.logLine(MessageFormatter.format("输出目录：{}", this.selectedOutputDir).getMessage());
 	}
 
 	public Optional<DocumentEntry> parseDocument(@NonNull File file) {
@@ -184,10 +208,15 @@ public class ResumeConverterApplication implements CommandLineRunner {
 		}
 		var llm = new LLMModel().setSystemMessage(SYSTEM_MESSAGE);
 		var resumeFiles=new File(this.selectedInputDir).listFiles((ff)->DocumentEntry.isDocx(ff.getName()));
+		var process_count=0;
 		for (var resumeF : resumeFiles) {
+			this.logLine(MessageFormatter.format("开始转换{}", resumeF.getAbsolutePath()).getMessage());
 			var destFile=this.convertDocument(llm, new File(this.selectedTemplateFileName), resumeF, this.selectedOutputDir);
-			destFile.ifPresent(o-> this.textArea.append(MessageFormatter.format("输出文件：{}", o.getAbsolutePath()).getMessage()));
+			destFile.ifPresent(o-> this.logLine(MessageFormatter.format("转换后的文件：{}", o.getAbsolutePath()).getMessage()));
+			process_count++;
+			this.frame.invalidate();
 		}
+		this.logLine(MessageFormatter.format("转换了{}个文件", process_count).getMessage());
 	}
 
 	@NonNull
@@ -260,7 +289,7 @@ public class ResumeConverterApplication implements CommandLineRunner {
 		//var destFile=new File(Path.of(outputDir, p.getFileName().toString()))
 		var destFile=p.toAbsolutePath().toFile();
 		var message = MessageFormatter.format("""
-					我有一个简历模板如下
+					你是一个专业的HR，善于理解员工简历，你非常严谨而专业，我有一个简历模板如下
 					{}
 
 					请认真理解其格式，稍候我会逐一提供简历，你的职责是把这些简历转换成《简历模板1.docx》所约定的格式。
@@ -268,31 +297,28 @@ public class ResumeConverterApplication implements CommandLineRunner {
 					1.简历的内容要认真核对。
 					2.如果没有在简历模板中找到对应的数据，就保持为空。
 					3.转换后的简历数据用json格式表示
+					4.返回的json要格式准确，完整不要有错漏
 					
 					要处理的简历内容如下
 					{}
 					""", entry.getText(), resumeEntry.getText()).getMessage();
-		System.out.println(MessageFormatter.format("""
-					提示词：
-					{}
-					---------------------------------------------------""", message).getMessage());
-//			var resp = llm.execute(this.token, message).orElseThrow(() -> new RuntimeException(MessageFormatter.format("大模型{}解析失败", "").getMessage()));
+//		System.out.println(MessageFormatter.format("""
+//					提示词：
+//					{}
+//					---------------------------------------------------""", message).getMessage());
+		var resp = llm.execute(this.token, message).orElseThrow(() -> new RuntimeException(MessageFormatter.format("大模型{}解析失败", "").getMessage()));
 
-//			var respStr= """
-//					{"id":"chatcmpl-ME647018HEIfo1R","object":"chat.completion","created":1723875521,"model":"Baichuan2-Turbo","choices":[{"index":0,"message":{"role":"assistant","content":"{\\n    \\"姓名\\": \\"李隆基\\",\\n    \\"性别\\": \\"\\",\\n    \\"职称\\": \\"\\",\\n    \\"毕业院校\\": \\"河北工业大学\\",\\n    \\"专业\\": \\"计算机科学与技术\\",\\n    \\"学位\\": \\"本科/学士\\",\\n    \\"本项目中任职\\": \\"技术负责人\\",\\n    \\"担任角色\\": \\"\\",\\n    \\"资格证书及编号\\": \\"\\",\\n    \\"主要工作经历\\": [\\n        {\\n            \\"时间\\": \\"2024.02-至今\\",\\n            \\"类似项目名称\\": \\"华润银行新核心建设项目\\",\\n            \\"担任职务\\": \\"技术专家\\",\\n            \\"主要工作内容\\": \\"担任技术专家，主要参与新核心底座的功能的研发，包括外联平台、文件传输、自动化部署、CICD等功能的优化，技术组件的升级。\\"\\n        },\\n        {\\n            \\"时间\\": \\"2023.07-2024.01\\",\\n            \\"类似项目名称\\": \\"恒丰银行资本管理第三支柱信息披露系统建设项目\\",\\n            \\"担任职务\\": \\"项目经理\\",\\n            \\"主要工作内容\\": \\"担任项目经理，负责恒丰银行RWA系统的建设，参与需求分析、系统设计、系统开发、数据质量管理等工作。\\"\\n        },\\n        {\\n            \\"时间\\": \\"2023.03-2023.06\\",\\n            \\"类似项目名称\\": \\"工商银行文件组件传输平台建设项目\\",\\n            \\"担任职务\\": \\"技术专家\\",\\n            \\"主要工作内容\\": \\"负责对原有报文传输平台和文件传输平台系统进行全面升级改造，负责架构设计、技术指导、对接新接入系统进行联调测试，配合第三方系统接入新建平台的上线工作。\\"\\n        },\\n        {\\n            \\"时间\\": \\"2022.10-2023.02\\",\\n            \\"类似项目名称\\": \\"渤海银行信息科技开发通用外包人力资源池入围采购项目\\",\\n            \\"担任职务\\": \\"高级开发\\",\\n            \\"主要工作内容\\": \\"担任高级开发，参与报送系统数据加工项目；负责数据回传、分行特色系统架构设计、代码编写与评审，对开发人员提供技术指导等工作。\\"\\n        },\\n        {\\n            \\"时间\\": \\"2021.06-2022.09\\",\\n            \\"类似项目名称\\": \\"中国光大银行通用领域科技人力外包采购项目\\",\\n            \\"担任职务\\": \\"技术专家\\",\\n            \\"主要工作内容\\": \\"根据光大银行工作安排，参与到相关开发项目组：1、协助项目管理有关工作，妥善处理项目开发过程中技术和管理问题，通过有效手段控制项目质量、进度，规范的实现开发工作及项目目标2、合理设计、把握系统的技术架构，明确理解确定系统的业务需求，准确掌握核心技术内容;3、参与项目的具体实施，需求的分析、设计、开发、测试、上线等，协助组织项目上线工作;4、协助需求上线后的优化升级和错误修正工作。\\"\\n        },\\n        {\\n            \\"时间\\": \\"2020.07-2021.05\\",\\n            \\"类似项目名称\\": \\"浦发银行2020-2021年度运维外协服务项目\\",\\n            \\"担任职务\\": \\"运维开发工程师\\",\\n            \\"主要工作内容\\": \\"担任高级软件工程师，参与浦发银行科技系统的开发及运维工作，具体包括新建系统的部署，投产系统的故障排查处理等工作\\"\\n        },\\n        {\\n            \\"时间\\": \\"2020.01-2020.06\\",\\n            \\"类似项目名称\\": \\"华夏银行资本管理披露系统建设\\",\\n            \\"担任职务\\": \\"项目经理\\",\\n            \\"主要工作内容\\": \\"负责资本管理披露系统的项目实施工作，包括架构设计、技术开发、单元测试、交付上线等；\\"\\n        },\\n        {\\n            \\"时间\\": \\"2017.04-2019.12\\",\\n            \\"类似项目名称\\": \\"中国民生银行RWA项目\\",\\n            \\"担任职务\\": \\"软件开发工程师\\",\\n            \\"主要工作内容\\": \\"负责RWA系统的整体部署搭建、定制化需求开发，配合系统上线及后续运维；\\"\\n        },\\n        {\\n            \\"时间\\": \\"2016.07-2017.03\\",\\n            \\"类似项目名称\\": \\"中国光大银行跨境支付项目\\",\\n            \\"担任职务\\": \\"高级软件开发工程师\\",\\n            \\"主要工作内容\\": \\"参与swift系统的建设，主要负责贷记业务和对账功能的开发工作，熟悉C语言开发，熟悉ECAS核心架构。\\"\\n        },\\n        {\\n            \\"时间\\": \\"2015.11-2016.06\\",\\n            \\"类似项目名称\\": \\"中国工商银行_移动营销项目\\",\\n            \\"担任职务\\": \\"项目经理\\",\\n            \\"主要工作内容\\": \\"制定项目计划、里程碑和时间表，并监控项目进度，确保项目按时交付。确保项目交付的软件产品符合质量标准，满足客户需求，并遵守相关法规和行业标准。\\"\\n        },\\n        {\\n            \\"时间\\": \\"2014.12-2015.10\\",\\n            \\"类似项目名称\\": \\"中国银联UOSP质量管理系统研发项目\\",\\n            \\"担任职务\\": \\"高级软件开发工程师\\",\\n            \\"主要工作内容\\": \\"参与需求分析、概要设计、详细设计、编码及单元测试，配合行方进行验收测试及上线维护等工作。熟悉java开发及DB2数据库。\\"\\n        },\\n        {\\n            \\"时间\\": \\"2014.01-2014.11\\",\\n            \\"类似项目名称\\": \\"中信银行积分权益系统开发项目\\",\\n            \\"担任职务\\": \\"高级软件开发工程师\\",\\n            \\"主要工作内容\\": \\"参与积分权益系统的建设工作，包括需求分析、概要设计、详细设计、编码及单元测试。\\"\\n        },\\n        {\\n            \\"时间\\": \\"2013.04-2013.12\\",\\n            \\"类似项目名称\\": \\"大连银行零售CRM项目\\",\\n            \\"担任职务\\": \\"高级软件开发工程师\\",\\n            \\"主要工作内容\\": \\"负责Java开发，负责项目的架构设计和核心代码开发以及项目部署，另外还参与运维团队得批量（ansible）处理组件的安装部署；\\"\\n        },\\n        {\\n            \\"时间\\": \\"2011.08-2013.03\\",\\n            \\"类似项目名称\\": \\"农总行数据分析项目\\",\\n            \\"担任职务\\": \\"软件开发工程师\\",\\n            \\"主要工作内容\\": \\"负责Java开发，系统架构设计、主要业务组件功能设计、功能编码、参与代码评审及方案评审、指导组内人员进行开发；\\"\\n        },\\n        {\\n            \\"时间\\": \\"2010.11-2011.07\\",\\n            \\"类似项目名称\\": \\"国家开发银行EDW项目\\",\\n            \\"担任职务\\": \\"软件开发工程师\\",\\n            \\"主要工作内容\\": \\"负责Java开发，负责管理小组成员，包括进度，疑难点解决。负责部份架构设计以及网络核心业务代码编写；\\"\\n        },\\n        {\\n            \\"时间\\": \\"2009.12-2010.10\\",\\n            \\"类似项目名称\\": \\"北京银行经营管理数据标准化项目\\",\\n            \\"担任职务\\": \\"软件开发工程师\\",\\n            \\"主要工作内容\\": \\"负责Java开发，负责管理小组成员，包括进度，疑难点解决。负责部份架构设计以及网络核心业务代码编写；\\"\\n        },\\n        {\\n            \\"时间\\": \\"2009.05-2009.11\\",\\n            \\"类似项目名称\\": \\"中国电信营销系统建设项目\\",\\n            \\"担任职务\\": \\"软件开发工程师\\",\\n            \\"主要工作内容\\": \\"负责与需求人员沟通需求，参与概要设计、详细设计、数据库设计、编码及单元测试等工作；\\"\\n        },\\n        {\\n            \\"时间\\": \\"2008.02-2009.04\\",\\n            \\"类似项目名称\\": \\"新恒保险系统开发\\",\\n            \\"担任职务\\": \\"软件开发工程师\\",\\n            \\"主要工作内容\\": \\"负责需求分析、概要设计、详细设计、编码及单元测试工作；\\"\\n        },\\n        {\\n            \\"时间\\": \\"2006.07-2008.01\\",\\n            \\"类似项目名称\\": \\"山东建行pos前置维护项目\\",\\n            \\"担任职务\\": \\"软件开发工程师\\",\\n            \\"主要工作内容\\": \\"负责行内POS前置系统，银联前置系统的维护工作；\\"\\n        }\\n    ],\\n    \\"资质证书（毕业证、学位证）（本科、专科）\\": \\"\\",\\n    \\"社保证明（近六个月的社保缴纳证明）\\": \\"\\"\\n}\\n"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1819,"completion_tokens":1872,"total_tokens":3691,"search_count":0}}
-//					""";
-//			var resp= GSON.fromJson(respStr, JsonObject.class);
-		var respStr= """
-					{"id":"chatcmpl-MD48C018IDnwo67","object":"chat.completion","created":1723960198,"model":"Baichuan2-Turbo","choices":[{"index":0,"message":{"role":"assistant","content":"{\\n    \\"人员简历\\": {\\n        \\"姓名\\": \\"李隆基\\",\\n        \\"性别\\": \\"\\",\\n        \\"职称\\": \\"\\",\\n        \\"毕业院校\\": \\"河北工业大学\\",\\n        \\"专业\\": \\"计算机科学与技术\\",\\n        \\"学位\\": \\"本科/学士\\",\\n        \\"本项目中任职\\": \\"技术负责人\\",\\n        \\"担任角色\\": \\"\\",\\n        \\"资格证书及编号\\": \\"\\",\\n        \\"主要工作经历\\": [\\n            {\\n                \\"时间\\": \\"2024.02-至今\\",\\n                \\"类似项目名称\\": \\"华润银行新核心建设项目\\",\\n                \\"担任职务\\": \\"技术专家\\",\\n                \\"主要工作内容\\": \\"担任技术专家，主要参与新核心底座的功能的研发，包括外联平台、文件传输、自动化部署、CICD等功能的优化，技术组件的升级。\\"\\n            },\\n            {\\n                \\"时间\\": \\"2023.07-2024.01\\",\\n                \\"类似项目名称\\": \\"恒丰银行资本管理第三支柱信息披露系统建设项目\\",\\n                \\"担任职务\\": \\"项目经理\\",\\n                \\"主要工作内容\\": \\"担任项目经理，负责恒丰银行RWA系统的建设，参与需求分析、系统设计、系统开发、数据质量管理等工作。\\"\\n            },\\n            {\\n                \\"时间\\": \\"2023.03-2023.06\\",\\n                \\"类似项目名称\\": \\"工商银行文件组件传输平台建设项目\\",\\n                \\"担任职务\\": \\"技术专家\\",\\n                \\"主要工作内容\\": \\"负责对原有报文传输平台和文件传输平台系统进行全面升级改造，负责架构设计、技术指导、对接新接入系统进行联调测试，配合第三方系统接入新建平台的上线工作。\\"\\n            },\\n            {\\n                \\"时间\\": \\"2022.10-2023.02\\",\\n                \\"类似项目名称\\": \\"渤海银行信息科技开发通用外包人力资源池入围采购项目\\",\\n                \\"担任职务\\": \\"高级开发\\",\\n                \\"主要工作内容\\": \\"担任高级开发，参与报送系统数据加工项目；负责数据回传、分行特色系统架构设计、代码编写与评审，对开发人员提供技术指导等工作。\\"\\n            },\\n            {\\n                \\"时间\\": \\"2021.06-2022.09\\",\\n                \\"类似项目名称\\": \\"中国光大银行通用领域科技人力外包采购项目\\",\\n                \\"担任职务\\": \\"技术专家\\",\\n                \\"主要工作内容\\": \\"根据光大银行工作安排，参与到相关开发项目组：1、协助项目管理有关工作，妥善处理项目开发过程中技术和管理问题，通过有效手段控制项目质量、进度，规范的实现开发工作及项目目标2、合理设计、把握系统的技术架构，明确理解确定系统的业务需求，准确掌握核心技术内容;3、参与项目的具体实施，需求的分析、设计、开发、测试、上线等，协助组织项目上线工作;4、协助需求上线后的优化升级和错误修正工作。\\"\\n            },\\n            {\\n                \\"时间\\": \\"2020.07-2021.05\\",\\n                \\"类似项目名称\\": \\"浦发银行2020-2021年度运维外协服务项目\\",\\n                \\"担任职务\\": \\"运维开发工程师\\",\\n                \\"主要工作内容\\": \\"担任高级软件工程师，参与浦发银行科技系统的开发及运维工作，具体包括新建系统的部署，投产系统的故障排查处理等工作\\"\\n            },\\n            {\\n                \\"时间\\": \\"2020.01-2020.06\\",\\n                \\"类似项目名称\\": \\"华夏银行资本管理披露系统建设\\",\\n                \\"担任职务\\": \\"项目经理\\",\\n                \\"主要工作内容\\": \\"负责资本管理披露系统的项目实施工作，包括架构设计、技术开发、单元测试、交付上线等；\\"\\n            },\\n            {\\n                \\"时间\\": \\"2017.04-2019.12\\",\\n                \\"类似项目名称\\": \\"中国民生银行RWA项目\\",\\n                \\"担任职务\\": \\"软件开发工程师\\",\\n                \\"主要工作内容\\": \\"负责RWA系统的整体部署搭建、定制化需求开发，配合系统上线及后续运维；\\"\\n            },\\n            {\\n                \\"时间\\": \\"2016.07-2017.03\\",\\n                \\"类似项目名称\\": \\"中国光大银行跨境支付项目\\",\\n                \\"担任职务\\": \\"高级软件开发工程师\\",\\n                \\"主要工作内容\\": \\"参与swift系统的建设，主要负责贷记业务和对账功能的开发工作，熟悉C语言开发，熟悉ECAS核心架构。\\"\\n            },\\n            {\\n                \\"时间\\": \\"2015.11-2016.06\\",\\n                \\"类似项目名称\\": \\"中国工商银行_移动营销项目\\",\\n                \\"担任职务\\": \\"项目经理\\",\\n                \\"主要工作内容\\": \\"制定项目计划、里程碑和时间表，并监控项目进度，确保项目按时交付。确保项目交付的软件产品符合质量标准，满足客户需求，并遵守相关法规和行业标准。\\"\\n            },\\n            {\\n                \\"时间\\": \\"2014.12-2015.10\\",\\n                \\"类似项目名称\\": \\"中国银联UOSP质量管理系统研发项目\\",\\n                \\"担任职务\\": \\"高级软件开发工程师\\",\\n                \\"主要工作内容\\": \\"参与需求分析、概要设计、详细设计、编码及单元测试，配合行方进行验收测试及上线维护等工作。熟悉java开发及DB2数据库。\\"\\n            },\\n            {\\n                \\"时间\\": \\"2014.01-2014.11\\",\\n                \\"类似项目名称\\": \\"中信银行积分权益系统开发项目\\",\\n                \\"担任职务\\": \\"高级软件开发工程师\\",\\n                \\"主要工作内容\\": \\"参与积分权益系统的建设工作，包括需求分析、概要设计、详细设计、编码及单元测试。\\"\\n            },\\n            {\\n                \\"时间\\": \\"2013.04-2013.12\\",\\n                \\"类似项目名称\\": \\"大连银行零售CRM项目\\",\\n                \\"担任职务\\": \\"高级软件开发工程师\\",\\n                \\"主要工作内容\\": \\"负责Java开发，负责项目的架构设计和核心代码开发以及项目部署，另外还参与运维团队得批量（ansible）处理组件的安装部署；\\"\\n            },\\n            {\\n                \\"时间\\": \\"2011.08-2013.03\\",\\n                \\"类似项目名称\\": \\"农总行数据分析项目\\",\\n                \\"担任职务\\": \\"软件开发工程师\\",\\n                \\"主要工作内容\\": \\"负责Java开发，系统架构设计、主要业务组件功能设计、功能编码、参与代码评审及方案评审、指导组内人员进行开发；\\"\\n            },\\n            {\\n                \\"时间\\": \\"2010.11-2011.07\\",\\n                \\"类似项目名称\\": \\"国家开发银行EDW项目\\",\\n                \\"担任职务\\": \\"软件开发工程师\\",\\n                \\"主要工作内容\\": \\"负责Java开发，负责管理小组成员，包括进度，疑难点解决。负责部份架构设计以及网络核心业务代码编写；\\"\\n            },\\n            {\\n                \\"时间\\": \\"2009.12-2010.10\\",\\n                \\"类似项目名称\\": \\"北京银行经营管理数据标准化项目\\",\\n                \\"担任职务\\": \\"软件开发工程师\\",\\n                \\"主要工作内容\\": \\"负责Java开发，负责管理小组成员，包括进度，疑难点解决。负责部份架构设计以及网络核心业务代码编写；\\"\\n            },\\n            {\\n                \\"时间\\": \\"2009.05-2009.11\\",\\n                \\"类似项目名称\\": \\"中国电信营销系统建设项目\\",\\n                \\"担任职务\\": \\"软件开发工程师\\",\\n                \\"主要工作内容\\": \\"负责与需求人员沟通需求，参与概要设计、详细设计、数据库设计、编码及单元测试等工作；\\"\\n            },\\n            {\\n                \\"时间\\": \\"2008.02-2009.04\\",\\n                \\"类似项目名称\\": \\"新恒保险系统开发\\",\\n                \\"担任职务\\": \\"软件开发工程师\\",\\n                \\"主要工作内容\\": \\"负责需求分析、概要设计、详细设计、编码及单元测试工作；\\"\\n            },\\n            {\\n                \\"时间\\": \\"2006.07-2008.01\\",\\n                \\"类似项目名称\\": \\"山东建行pos前置维护项目\\",\\n                \\"担任职务\\": \\"软件开发工程师\\",\\n                \\"主要工作内容\\": \\"负责行内POS前置系统，银联前置系统的维护工作；\\"\\n            }\\n        ],\\n        \\"资质证书（毕业证、学位证）（本科、专科）\\": \\"\\",\\n        \\"社保证明（近六个月的社保缴纳证明）\\": \\"\\"\\n    }\\n}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1677,"completion_tokens":1881,"total_tokens":3558,"search_count":0}}
-					""";
-		var resp= GSON.fromJson(respStr, JsonObject.class);
+//		var resp= GSON.fromJson("""
+//					{"id":"chatcmpl-MD48C018IDnwo67","object":"chat.completion","created":1723960198,"model":"Baichuan2-Turbo","choices":[{"index":0,"message":{"role":"assistant","content":"{\\n    \\"人员简历\\": {\\n        \\"姓名\\": \\"李隆基\\",\\n        \\"性别\\": \\"\\",\\n        \\"职称\\": \\"\\",\\n        \\"毕业院校\\": \\"河北工业大学\\",\\n        \\"专业\\": \\"计算机科学与技术\\",\\n        \\"学位\\": \\"本科/学士\\",\\n        \\"本项目中任职\\": \\"技术负责人\\",\\n        \\"担任角色\\": \\"\\",\\n        \\"资格证书及编号\\": \\"\\",\\n        \\"主要工作经历\\": [\\n            {\\n                \\"时间\\": \\"2024.02-至今\\",\\n                \\"类似项目名称\\": \\"华润银行新核心建设项目\\",\\n                \\"担任职务\\": \\"技术专家\\",\\n                \\"主要工作内容\\": \\"担任技术专家，主要参与新核心底座的功能的研发，包括外联平台、文件传输、自动化部署、CICD等功能的优化，技术组件的升级。\\"\\n            },\\n            {\\n                \\"时间\\": \\"2023.07-2024.01\\",\\n                \\"类似项目名称\\": \\"恒丰银行资本管理第三支柱信息披露系统建设项目\\",\\n                \\"担任职务\\": \\"项目经理\\",\\n                \\"主要工作内容\\": \\"担任项目经理，负责恒丰银行RWA系统的建设，参与需求分析、系统设计、系统开发、数据质量管理等工作。\\"\\n            },\\n            {\\n                \\"时间\\": \\"2023.03-2023.06\\",\\n                \\"类似项目名称\\": \\"工商银行文件组件传输平台建设项目\\",\\n                \\"担任职务\\": \\"技术专家\\",\\n                \\"主要工作内容\\": \\"负责对原有报文传输平台和文件传输平台系统进行全面升级改造，负责架构设计、技术指导、对接新接入系统进行联调测试，配合第三方系统接入新建平台的上线工作。\\"\\n            },\\n            {\\n                \\"时间\\": \\"2022.10-2023.02\\",\\n                \\"类似项目名称\\": \\"渤海银行信息科技开发通用外包人力资源池入围采购项目\\",\\n                \\"担任职务\\": \\"高级开发\\",\\n                \\"主要工作内容\\": \\"担任高级开发，参与报送系统数据加工项目；负责数据回传、分行特色系统架构设计、代码编写与评审，对开发人员提供技术指导等工作。\\"\\n            },\\n            {\\n                \\"时间\\": \\"2021.06-2022.09\\",\\n                \\"类似项目名称\\": \\"中国光大银行通用领域科技人力外包采购项目\\",\\n                \\"担任职务\\": \\"技术专家\\",\\n                \\"主要工作内容\\": \\"根据光大银行工作安排，参与到相关开发项目组：1、协助项目管理有关工作，妥善处理项目开发过程中技术和管理问题，通过有效手段控制项目质量、进度，规范的实现开发工作及项目目标2、合理设计、把握系统的技术架构，明确理解确定系统的业务需求，准确掌握核心技术内容;3、参与项目的具体实施，需求的分析、设计、开发、测试、上线等，协助组织项目上线工作;4、协助需求上线后的优化升级和错误修正工作。\\"\\n            },\\n            {\\n                \\"时间\\": \\"2020.07-2021.05\\",\\n                \\"类似项目名称\\": \\"浦发银行2020-2021年度运维外协服务项目\\",\\n                \\"担任职务\\": \\"运维开发工程师\\",\\n                \\"主要工作内容\\": \\"担任高级软件工程师，参与浦发银行科技系统的开发及运维工作，具体包括新建系统的部署，投产系统的故障排查处理等工作\\"\\n            },\\n            {\\n                \\"时间\\": \\"2020.01-2020.06\\",\\n                \\"类似项目名称\\": \\"华夏银行资本管理披露系统建设\\",\\n                \\"担任职务\\": \\"项目经理\\",\\n                \\"主要工作内容\\": \\"负责资本管理披露系统的项目实施工作，包括架构设计、技术开发、单元测试、交付上线等；\\"\\n            },\\n            {\\n                \\"时间\\": \\"2017.04-2019.12\\",\\n                \\"类似项目名称\\": \\"中国民生银行RWA项目\\",\\n                \\"担任职务\\": \\"软件开发工程师\\",\\n                \\"主要工作内容\\": \\"负责RWA系统的整体部署搭建、定制化需求开发，配合系统上线及后续运维；\\"\\n            },\\n            {\\n                \\"时间\\": \\"2016.07-2017.03\\",\\n                \\"类似项目名称\\": \\"中国光大银行跨境支付项目\\",\\n                \\"担任职务\\": \\"高级软件开发工程师\\",\\n                \\"主要工作内容\\": \\"参与swift系统的建设，主要负责贷记业务和对账功能的开发工作，熟悉C语言开发，熟悉ECAS核心架构。\\"\\n            },\\n            {\\n                \\"时间\\": \\"2015.11-2016.06\\",\\n                \\"类似项目名称\\": \\"中国工商银行_移动营销项目\\",\\n                \\"担任职务\\": \\"项目经理\\",\\n                \\"主要工作内容\\": \\"制定项目计划、里程碑和时间表，并监控项目进度，确保项目按时交付。确保项目交付的软件产品符合质量标准，满足客户需求，并遵守相关法规和行业标准。\\"\\n            },\\n            {\\n                \\"时间\\": \\"2014.12-2015.10\\",\\n                \\"类似项目名称\\": \\"中国银联UOSP质量管理系统研发项目\\",\\n                \\"担任职务\\": \\"高级软件开发工程师\\",\\n                \\"主要工作内容\\": \\"参与需求分析、概要设计、详细设计、编码及单元测试，配合行方进行验收测试及上线维护等工作。熟悉java开发及DB2数据库。\\"\\n            },\\n            {\\n                \\"时间\\": \\"2014.01-2014.11\\",\\n                \\"类似项目名称\\": \\"中信银行积分权益系统开发项目\\",\\n                \\"担任职务\\": \\"高级软件开发工程师\\",\\n                \\"主要工作内容\\": \\"参与积分权益系统的建设工作，包括需求分析、概要设计、详细设计、编码及单元测试。\\"\\n            },\\n            {\\n                \\"时间\\": \\"2013.04-2013.12\\",\\n                \\"类似项目名称\\": \\"大连银行零售CRM项目\\",\\n                \\"担任职务\\": \\"高级软件开发工程师\\",\\n                \\"主要工作内容\\": \\"负责Java开发，负责项目的架构设计和核心代码开发以及项目部署，另外还参与运维团队得批量（ansible）处理组件的安装部署；\\"\\n            },\\n            {\\n                \\"时间\\": \\"2011.08-2013.03\\",\\n                \\"类似项目名称\\": \\"农总行数据分析项目\\",\\n                \\"担任职务\\": \\"软件开发工程师\\",\\n                \\"主要工作内容\\": \\"负责Java开发，系统架构设计、主要业务组件功能设计、功能编码、参与代码评审及方案评审、指导组内人员进行开发；\\"\\n            },\\n            {\\n                \\"时间\\": \\"2010.11-2011.07\\",\\n                \\"类似项目名称\\": \\"国家开发银行EDW项目\\",\\n                \\"担任职务\\": \\"软件开发工程师\\",\\n                \\"主要工作内容\\": \\"负责Java开发，负责管理小组成员，包括进度，疑难点解决。负责部份架构设计以及网络核心业务代码编写；\\"\\n            },\\n            {\\n                \\"时间\\": \\"2009.12-2010.10\\",\\n                \\"类似项目名称\\": \\"北京银行经营管理数据标准化项目\\",\\n                \\"担任职务\\": \\"软件开发工程师\\",\\n                \\"主要工作内容\\": \\"负责Java开发，负责管理小组成员，包括进度，疑难点解决。负责部份架构设计以及网络核心业务代码编写；\\"\\n            },\\n            {\\n                \\"时间\\": \\"2009.05-2009.11\\",\\n                \\"类似项目名称\\": \\"中国电信营销系统建设项目\\",\\n                \\"担任职务\\": \\"软件开发工程师\\",\\n                \\"主要工作内容\\": \\"负责与需求人员沟通需求，参与概要设计、详细设计、数据库设计、编码及单元测试等工作；\\"\\n            },\\n            {\\n                \\"时间\\": \\"2008.02-2009.04\\",\\n                \\"类似项目名称\\": \\"新恒保险系统开发\\",\\n                \\"担任职务\\": \\"软件开发工程师\\",\\n                \\"主要工作内容\\": \\"负责需求分析、概要设计、详细设计、编码及单元测试工作；\\"\\n            },\\n            {\\n                \\"时间\\": \\"2006.07-2008.01\\",\\n                \\"类似项目名称\\": \\"山东建行pos前置维护项目\\",\\n                \\"担任职务\\": \\"软件开发工程师\\",\\n                \\"主要工作内容\\": \\"负责行内POS前置系统，银联前置系统的维护工作；\\"\\n            }\\n        ],\\n        \\"资质证书（毕业证、学位证）（本科、专科）\\": \\"\\",\\n        \\"社保证明（近六个月的社保缴纳证明）\\": \\"\\"\\n    }\\n}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1677,"completion_tokens":1881,"total_tokens":3558,"search_count":0}}
+//					""", JsonObject.class);
 
+		System.out.println("大模型返回结果");
 		System.out.println(GSON.toJson(resp));
 		var docData = this.parseResponseFromJsonObject(resp);
 		System.out.println("---------------------------------------------------");
 		System.out.println(GSON.toJson(docData));
 		System.out.println("---------------------------------------------------");
-		System.out.println(GSON.toJson(docData));
+//		System.out.println(GSON.toJson(docData));
 		Boolean ret = false;
 		try (var fis = new FileInputStream(templFile); var fos = new FileOutputStream(destFile);) {
 			var wordDoc = new WordDocument();
